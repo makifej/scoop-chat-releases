@@ -6,6 +6,7 @@ on:
 env:
   BRIDGE_TAG: v0.2611.0
   TUWUNEL_TAG: v2.1.0
+concurrency: { group: winbuild, cancel-in-progress: true }
 jobs:
   bridges:
     runs-on: windows-latest
@@ -57,7 +58,9 @@ jobs:
           ls target/x86_64-pc-windows-gnu/release/
           cd ../../..
           cp pkg/libsignalgo/libsignal/target/x86_64-pc-windows-gnu/release/libsignal_ffi.a .
-          CGO_ENABLED=1 CC=gcc LIBRARY_PATH="$PWD" go build -tags goolm -ldflags "-s -w" -o ../mautrix-signal.exe ./cmd/mautrix-signal
+          # a libsignalgo Unix-os -ldl-t kér: Windowson üres helyettesítő, plusz a Rust std Windows-könyvtárai
+          echo "" | gcc -x c -c -o dlstub.o - && ar rcs libdl.a dlstub.o
+          CGO_ENABLED=1 CC=gcc LIBRARY_PATH="$PWD" CGO_LDFLAGS="-lws2_32 -luserenv -lbcrypt -lntdll -lcrypt32 -lsecur32 -lncrypt -liphlpapi -lole32 -loleaut32 -lsynchronization -lpowrprof" go build -tags goolm -ldflags "-s -w" -o ../mautrix-signal.exe ./cmd/mautrix-signal
           cd .. && ./mautrix-signal.exe --version
       - uses: actions/upload-artifact@v4
         with: { name: mautrix-signal, path: mautrix-signal.exe }
@@ -76,7 +79,7 @@ jobs:
           rm -f rust-toolchain.toml
           rustup toolchain install stable --profile minimal
           bash ../patches/tuwunel-windows.sh || true
-          cargo +stable build --release --locked --no-default-features --features "brotli_compression,gzip_compression,zstd_compression,lz4_compression,element_hacks,markdown,media_thumbnail,url_preview,release_max_log_level" 2>&1 | tee ../tuwunel-build.log | grep -E "^(error|warning: unused)|-->" | head -200
+          cargo +stable build --release --locked --no-default-features --features "brotli_compression,gzip_compression,zstd_compression,lz4_compression,element_hacks,markdown,media_thumbnail,url_preview,release_max_log_level" 2>&1 | tee ../tuwunel-build.log | grep -E "^error|-->" | head -200 || true
           test -f target/release/tuwunel.exe
           cp target/release/tuwunel.exe ..
           ../tuwunel.exe --version
