@@ -18,7 +18,9 @@ jobs:
           - { repo: meta, cmd: mautrix-instagram, out: mautrix-instagram }
           - { repo: gmessages, cmd: mautrix-gmessages, out: mautrix-gmessages }
           - { repo: telegram, cmd: mautrix-telegram, out: mautrix-telegram }
-    defaults: { run: { shell: msys2 {0} } }
+    defaults:
+      run:
+        shell: 'msys2 {0}'
     steps:
       - uses: msys2/setup-msys2@v2
         with: { msystem: MINGW64, update: false, install: git mingw-w64-x86_64-gcc, path-type: inherit }
@@ -36,7 +38,9 @@ jobs:
 
   signal:
     runs-on: windows-latest
-    defaults: { run: { shell: msys2 {0} } }
+    defaults:
+      run:
+        shell: 'msys2 {0}'
     steps:
       - uses: msys2/setup-msys2@v2
         with: { msystem: MINGW64, update: false, install: git mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-nasm mingw-w64-x86_64-protobuf mingw-w64-x86_64-clang make, path-type: inherit }
