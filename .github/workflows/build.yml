@@ -1,0 +1,81 @@
+name: windows-runtime
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+env:
+  BRIDGE_TAG: v0.2611.0
+  TUWUNEL_TAG: v2.1.0
+jobs:
+  bridges:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { repo: whatsapp, cmd: mautrix-whatsapp, out: mautrix-whatsapp }
+          - { repo: meta, cmd: mautrix-meta, out: mautrix-meta }
+          - { repo: meta, cmd: mautrix-instagram, out: mautrix-instagram }
+          - { repo: gmessages, cmd: mautrix-gmessages, out: mautrix-gmessages }
+          - { repo: telegram, cmd: mautrix-telegram, out: mautrix-telegram }
+    defaults: { run: { shell: msys2 {0} } }
+    steps:
+      - uses: msys2/setup-msys2@v2
+        with: { msystem: MINGW64, update: false, install: git mingw-w64-x86_64-gcc, path-type: inherit }
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - name: build
+        run: |
+          git clone --depth 1 --branch "$BRIDGE_TAG" https://github.com/mautrix/${{ matrix.repo }}.git src
+          cd src
+          ls cmd
+          CGO_ENABLED=1 CC=gcc go build -tags goolm -ldflags "-s -w" -o ../${{ matrix.out }}.exe ./cmd/${{ matrix.cmd }}
+          cd .. && ./${{ matrix.out }}.exe --version
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.out }}', path: '${{ matrix.out }}.exe' }
+
+  signal:
+    runs-on: windows-latest
+    defaults: { run: { shell: msys2 {0} } }
+    steps:
+      - uses: msys2/setup-msys2@v2
+        with: { msystem: MINGW64, update: false, install: git mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-nasm mingw-w64-x86_64-protobuf mingw-w64-x86_64-clang make, path-type: inherit }
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - name: rust
+        shell: pwsh
+        run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
+      - name: build
+        run: |
+          git clone --depth 1 --branch "$BRIDGE_TAG" --recurse-submodules --shallow-submodules https://github.com/mautrix/signal.git src
+          cd src/pkg/libsignalgo/libsignal
+          RUSTC_WRAPPER="" cargo +stable build -p libsignal-ffi --profile=release --target x86_64-pc-windows-gnu
+          ls target/x86_64-pc-windows-gnu/release/
+          cd ../../..
+          cp pkg/libsignalgo/libsignal/target/x86_64-pc-windows-gnu/release/libsignal_ffi.a .
+          CGO_ENABLED=1 CC=gcc LIBRARY_PATH="$PWD" go build -tags goolm -ldflags "-s -w" -o ../mautrix-signal.exe ./cmd/mautrix-signal
+          cd .. && ./mautrix-signal.exe --version
+      - uses: actions/upload-artifact@v4
+        with: { name: mautrix-signal, path: mautrix-signal.exe }
+
+  tuwunel:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: deps
+        run: choco install -y nasm llvm
+      - name: build
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$TUWUNEL_TAG" https://github.com/matrix-construct/tuwunel.git tw
+          cd tw
+          rm -f rust-toolchain.toml
+          rustup toolchain install stable --profile minimal
+          bash ../patches/tuwunel-windows.sh || true
+          cargo +stable build --release --locked --no-default-features --features "brotli_compression,gzip_compression,zstd_compression,lz4_compression,element_hacks,markdown,media_thumbnail,url_preview,release_max_log_level" 2>&1 | tee ../tuwunel-build.log | grep -E "^(error|warning: unused)|-->" | head -200
+          test -f target/release/tuwunel.exe
+          cp target/release/tuwunel.exe ..
+          ../tuwunel.exe --version
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: tuwunel, path: "tuwunel.exe\ntuwunel-build.log" }
